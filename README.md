@@ -68,6 +68,10 @@ Options:
                                   Environment var: SEV_OUTPUT_DIR (default: html_output)
   --html-only                     If you want static HTML only, set this.
                                   Environment var: SEV_HTML_ONLY (default: false)
+  --delete-all-files-from-target-directory-before-generation
+                                  With --html-only, delete everything in the output directory, including files
+                                  this tool did not create. Without it, a non-empty output directory is an error.
+                                  Environment var: SEV_DELETE_ALL_FILES_FROM_TARGET_DIRECTORY_BEFORE_GENERATION (default: false)
   --since [%Y-%m-%d]              Only show messages since this date.
                                   Environment var: SEV_SINCE (default: None)
   --show-dms / --no-show-dms      Show/Hide direct messages
@@ -107,7 +111,7 @@ Point slack-export-viewer to the .zip file and let it do its magic
 slack-export-viewer -z /path/to/export/zip
 ```
 
-If everything went well, your archive will have been extracted and processed, and a browser window will have opened showing your *#general* channel from the export. Or, if the `html-only` flag was set, HTML files will be available in the `html-output` directory (or a different directory if specified).
+If everything went well, your archive will have been extracted and processed, and a browser window will have opened showing your *#general* channel from the export. Or, if the `html-only` flag was set, HTML files will be available in the `html-output` directory (or a different directory if specified). The output directory must be empty or not exist yet; pass `--delete-all-files-from-target-directory-before-generation` to regenerate into a directory that already has files.
 
 
 ## CLI
