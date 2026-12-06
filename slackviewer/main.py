@@ -86,6 +86,12 @@ def configure_app(app, config):
     If you want static HTML only, set this.
     Environment var: SEV_HTML_ONLY (default: false)
     """)
+@click.option("--delete-all-files-from-target-directory-before-generation", is_flag=True, default=False,
+              envvar='SEV_DELETE_ALL_FILES_FROM_TARGET_DIRECTORY_BEFORE_GENERATION', help="""\b
+    With --html-only, delete everything in the output directory, including files
+    this tool did not create. Without it, a non-empty output directory is an error.
+    Environment var: SEV_DELETE_ALL_FILES_FROM_TARGET_DIRECTORY_BEFORE_GENERATION (default: false)
+    """)
 @click.option("--since", default=None, type=click.DateTime(formats=["%Y-%m-%d"]), envvar='SEV_SINCE', help="""\b
     Only show messages since this date.
     Environment var: SEV_SINCE (default: None)
@@ -111,11 +117,21 @@ def main(**kwargs):
     if not config.archive:
         raise ValueError("Empty path provided for archive")
 
+    clean_output_dir = config.delete_all_files_from_target_directory_before_generation
+    if config.html_only and not clean_output_dir \
+            and os.path.isdir(config.output_dir) and os.listdir(config.output_dir):
+        raise click.ClickException(
+            "Output directory '{}' is not empty. Choose another directory, or pass "
+            "--delete-all-files-from-target-directory-before-generation to delete "
+            "everything in it first.".format(config.output_dir))
+
     configure_app(app, config)
 
     if config.html_only:
         # We need relative URLs, otherwise channel refs do not work
         app.config["FREEZER_RELATIVE_URLS"] = True
+        # Frozen-Flask deletes every file it did not create unless told not to
+        app.config["FREEZER_REMOVE_EXTRA_FILES"] = clean_output_dir
 
         # Custom subclass of Freezer allows overwriting the output directory
         freezer = CustomFreezer(app)

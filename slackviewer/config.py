@@ -41,6 +41,8 @@ class Config(object):
         self.no_external_references = config.get("no_external_references")
         self.no_sidebar = config.get("no_sidebar")
         self.output_dir = config.get("output_dir")
+        self.delete_all_files_from_target_directory_before_generation = config.get(
+            "delete_all_files_from_target_directory_before_generation")
         self.port = config.get("port")
         self.test = config.get("test")
 
