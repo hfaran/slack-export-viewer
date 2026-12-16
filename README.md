@@ -111,7 +111,7 @@ Point slack-export-viewer to the .zip file and let it do its magic
 slack-export-viewer -z /path/to/export/zip
 ```
 
-If everything went well, your archive will have been extracted and processed, and a browser window will have opened showing your *#general* channel from the export. Or, if the `html-only` flag was set, HTML files will be available in the `html-output` directory (or a different directory if specified). The output directory must be empty or not exist yet; pass `--delete-all-files-from-target-directory-before-generation` to regenerate into a directory that already has files.
+If everything went well, your archive will have been extracted and processed, and a browser window will have opened showing your *#general* channel from the export. Or, if the `html-only` flag was set, HTML files will be available in the `html_output` directory (or a different directory if specified). Each build lists the files it wrote in `.slack-export-viewer-manifest`, so running it again into the same directory replaces them and removes pages that are no longer generated. A directory holding any other files is refused; pass `--delete-all-files-from-target-directory-before-generation` to delete everything in it first. The archive must not be inside the output directory.
 
 
 ## CLI
