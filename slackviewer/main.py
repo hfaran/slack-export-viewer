@@ -1,5 +1,6 @@
 import webbrowser
 import os
+import shutil
 
 import click
 
@@ -38,6 +39,98 @@ def configure_app(app, config):
     # since the application loads the first
     app.channels = {k: v for k, v in app.channels.items() if v}
     app.groups = {k: v for k, v in app.groups.items() if v}
+
+
+# Lists every file the last --html-only build wrote, so the next build can replace them
+MANIFEST_NAME = ".slack-export-viewer-manifest"
+CLEAN_FLAG = "--delete-all-files-from-target-directory-before-generation"
+
+
+def _is_within(path, directory):
+    path, directory = os.path.realpath(path), os.path.realpath(directory)
+    return os.path.commonpath([path, directory]) == directory
+
+
+def _read_manifest(output_dir):
+    try:
+        with open(os.path.join(output_dir, MANIFEST_NAME), encoding="utf-8") as manifest:
+            return {line.rstrip("\n") for line in manifest if line.strip()}
+    except FileNotFoundError:
+        return set()
+
+
+def _raise(error):
+    raise error
+
+
+def _foreign_files(output_dir):
+    """Files in output_dir that the last build did not list in its manifest."""
+    built = _read_manifest(output_dir)
+    foreign = []
+    for root, _dirs, files in os.walk(output_dir, onerror=_raise):
+        for name in files:
+            path = os.path.relpath(os.path.join(root, name), output_dir).replace(os.sep, "/")
+            if path != MANIFEST_NAME and path not in built:
+                foreign.append(path)
+    return sorted(foreign)
+
+
+def check_output_dir(config):
+    """Refuse an --html-only output directory before the archive is read."""
+    output_dir = config.output_dir
+    if not output_dir:
+        raise click.BadParameter("must not be empty.", param_hint="'-o' / '--output-dir'")
+    if os.path.exists(output_dir) and not os.path.isdir(output_dir):
+        raise click.ClickException("Output path '{}' is not a directory.".format(output_dir))
+    if _is_within(config.archive, output_dir):
+        raise click.ClickException(
+            "The archive '{}' is inside the output directory '{}'. Choose an output directory "
+            "that does not contain the archive.".format(config.archive, output_dir))
+    if not os.path.isdir(output_dir) or config.delete_all_files_from_target_directory_before_generation:
+        return
+    try:
+        foreign = _foreign_files(output_dir)
+    except OSError as error:
+        raise click.ClickException("Cannot read output directory '{}': {}".format(output_dir, error))
+    if foreign:
+        shown = ", ".join(foreign[:5]) + (", ..." if len(foreign) > 5 else "")
+        raise click.ClickException(
+            "Output directory '{}' is not empty and holds files this tool did not write: {}. "
+            "Choose another directory, or pass {} to delete everything in it first."
+            .format(output_dir, shown, CLEAN_FLAG))
+
+
+def clear_directory(output_dir):
+    try:
+        for entry in os.scandir(output_dir):
+            if entry.is_dir(follow_symlinks=False):
+                shutil.rmtree(entry.path)
+            else:
+                os.unlink(entry.path)
+    except OSError as error:
+        raise click.ClickException("Cannot clear output directory '{}': {}".format(output_dir, error))
+
+
+def remove_stale_files(output_dir, previous, written):
+    """Delete files the last build wrote and this one did not, and folders left empty."""
+    for stale in previous - written:
+        path = os.path.join(output_dir, *stale.split("/"))
+        # Anyone can edit the manifest, so never follow it out of the output directory
+        if not _is_within(path, output_dir) or not os.path.isfile(path):
+            continue
+        os.unlink(path)
+        parent = os.path.dirname(path)
+        while os.path.realpath(parent) != os.path.realpath(output_dir):
+            try:
+                os.rmdir(parent)
+            except OSError:
+                break
+            parent = os.path.dirname(parent)
+
+
+def write_manifest(output_dir, written):
+    with open(os.path.join(output_dir, MANIFEST_NAME), "w", encoding="utf-8") as manifest:
+        manifest.writelines(path + "\n" for path in sorted(written))
 
 
 @click.command()
@@ -86,6 +179,14 @@ def configure_app(app, config):
     If you want static HTML only, set this.
     Environment var: SEV_HTML_ONLY (default: false)
     """)
+@click.option("--delete-all-files-from-target-directory-before-generation", is_flag=True, default=False,
+              envvar='SEV_DELETE_ALL_FILES_FROM_TARGET_DIRECTORY_BEFORE_GENERATION', help="""\b
+    With --html-only, delete everything in the output directory, including files
+    and folders this tool did not create, just before the HTML is written. Without
+    it, an output directory holding files from anything but an earlier
+    --html-only run is an error.
+    Environment var: SEV_DELETE_ALL_FILES_FROM_TARGET_DIRECTORY_BEFORE_GENERATION (default: false)
+    """)
 @click.option("--since", default=None, type=click.DateTime(formats=["%Y-%m-%d"]), envvar='SEV_SINCE', help="""\b
     Only show messages since this date.
     Environment var: SEV_SINCE (default: None)
@@ -111,11 +212,20 @@ def main(**kwargs):
     if not config.archive:
         raise ValueError("Empty path provided for archive")
 
+    clean_output_dir = config.delete_all_files_from_target_directory_before_generation
+    if clean_output_dir and not config.html_only:
+        raise click.UsageError("{} only applies with --html-only.".format(CLEAN_FLAG))
+    if config.html_only:
+        check_output_dir(config)
+        previous = set() if clean_output_dir else _read_manifest(config.output_dir)
+
     configure_app(app, config)
 
     if config.html_only:
         # We need relative URLs, otherwise channel refs do not work
         app.config["FREEZER_RELATIVE_URLS"] = True
+        # Frozen-Flask would delete every file it did not just write; stale pages are removed below
+        app.config["FREEZER_REMOVE_EXTRA_FILES"] = False
 
         # Custom subclass of Freezer allows overwriting the output directory
         freezer = CustomFreezer(app)
@@ -127,7 +237,11 @@ def main(**kwargs):
             for channel in app.channels:
                 yield {"name": channel}
 
-        freezer.freeze()
+        if clean_output_dir and os.path.isdir(config.output_dir):
+            clear_directory(config.output_dir)
+        written = {page.path.as_posix() for page in freezer.freeze_yield()}
+        remove_stale_files(config.output_dir, previous, written)
+        write_manifest(config.output_dir, written)
 
         if not config.no_browser:
             webbrowser.open("file:///{}/index.html"
