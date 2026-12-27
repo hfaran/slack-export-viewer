@@ -7,6 +7,21 @@ import html
 import re
 
 
+def _block_text(block):
+    """Extract text without including Slack metadata or generating HTML."""
+    if not isinstance(block, dict):
+        return ""
+    text = block.get("text") or ""
+    if isinstance(text, dict):
+        text = text.get("text", "")
+    elements = block.get("elements") or []
+    # Inline formatting can split a word across adjacent rich text elements.
+    separator = "" if block.get("type") == "rich_text_section" else "\n"
+    body = separator.join(_block_text(element) for element in elements)
+    fields = (_block_text(field) for field in block.get("fields") or [])
+    return "\n".join(part for part in (text, body, *fields) if part)
+
+
 class Message(object):
 
     _DEFAULT_USER_ICON_SIZE = 72
@@ -85,6 +100,17 @@ class Message(object):
         else:
             allfiles = self._message.get("files", [])
         return [ LinkAttachment("FILE", entry, self._formatter) for entry in allfiles ]
+
+    @property
+    def search_text(self):
+        # Use the same precedence as msg, without rendering Markdown for every
+        # message in the archive or searching the HTML produced by the formatter.
+        blocks = self._message.get("blocks")
+        if blocks:
+            text = "\n".join(_block_text(block) for block in blocks)
+        else:
+            text = self._message.get("text") or ""
+        return html.unescape(text)
 
     @property
     def msg(self):

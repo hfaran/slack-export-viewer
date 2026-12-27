@@ -12,6 +12,7 @@ from slackviewer.reader import Reader
 def configure_app(app, config):
     app.debug = config.debug
     app.no_sidebar = config.no_sidebar
+    app.config["SEARCH_ENABLED"] = not (config.html_only or config.no_sidebar)
     app.no_external_references = config.no_external_references
     if app.debug:
         print("WARNING: DEBUG MODE IS ENABLED!")
