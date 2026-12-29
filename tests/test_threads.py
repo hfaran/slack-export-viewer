@@ -125,3 +125,16 @@ def test_section_block_text_is_rendered():
     assert "<strong>Deploy report</strong>" in html
     assert "<strong>passed</strong>" in html
     assert html.index("Build") < html.index("Branch: main")
+
+
+def test_channel_mention_is_rendered():
+    formatter = SlackFormatter({}, {"C1": {"id": "C1", "name": "my_team_<b>"}})
+    blocks = [{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
+        {"type": "text", "text": "see "},
+        {"type": "channel", "channel_id": "C1"},
+        {"type": "text", "text": " and "},
+        {"type": "channel", "channel_id": "C9"},
+    ]}]}]
+    html = Message(formatter, {"ts": "1", "blocks": blocks}, "C1", "test").msg
+    assert "see <a href='https://test.slack.com/archives/C1'>#my&#95;team&#95;&lt;b&gt;</a>" in html
+    assert "and <a href='https://test.slack.com/archives/C9'>[ Unknown channel C9 ]</a>" in html
