@@ -6,6 +6,19 @@ GitHub release notes. Releases from before this file existed are on the
 
 <!-- new releases are inserted below this line by scripts/release.py -->
 
+## 4.0.5 (2026-12-29)
+
+### What's Changed
+* ci(deps): bump amannn/action-semantic-pull-request from 6.1.2 to 6.1.3 in the actions group by @dependabot[bot] in https://github.com/hfaran/slack-export-viewer/pull/263
+* ci(deps): bump amannn/action-semantic-pull-request from 6.1.3 to 6.1.4 in the actions group by @dependabot[bot] in https://github.com/hfaran/slack-export-viewer/pull/264
+* build(deps): bump markdown2 from 2.5.5 to 2.5.6 in the python group by @dependabot[bot] in https://github.com/hfaran/slack-export-viewer/pull/266
+* fix: decode UTF-8 zip entry names that lack the UTF-8 flag by @Arav-Bhandari in https://github.com/hfaran/slack-export-viewer/pull/267
+
+### New Contributors
+* @Arav-Bhandari made their first contribution in https://github.com/hfaran/slack-export-viewer/pull/267
+
+**Full Changelog**: https://github.com/hfaran/slack-export-viewer/compare/4.0.4...4.0.5
+
 ## 4.0.4 (2026-11-16)
 
 ### What's Changed
