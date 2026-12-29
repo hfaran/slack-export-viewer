@@ -48,7 +48,10 @@ CLEAN_FLAG = "--delete-all-files-from-target-directory-before-generation"
 
 def _is_within(path, directory):
     path, directory = os.path.realpath(path), os.path.realpath(directory)
-    return os.path.commonpath([path, directory]) == directory
+    try:
+        return os.path.commonpath([path, directory]) == directory
+    except ValueError:  # on Windows, paths on different drives
+        return False
 
 
 def _read_manifest(output_dir):
@@ -96,8 +99,9 @@ def check_output_dir(config):
         shown = ", ".join(foreign[:5]) + (", ..." if len(foreign) > 5 else "")
         raise click.ClickException(
             "Output directory '{}' is not empty and holds files this tool did not write: {}. "
-            "Choose another directory, or pass {} to delete everything in it first."
-            .format(output_dir, shown, CLEAN_FLAG))
+            "Choose another directory, or pass {} to delete everything in it first. "
+            "A directory built by version 4.0.6 or earlier also has to be deleted or cleared "
+            "this way once.".format(output_dir, shown, CLEAN_FLAG))
 
 
 def clear_directory(output_dir):

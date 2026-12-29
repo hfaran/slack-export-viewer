@@ -42,6 +42,7 @@ def test_html_only_refuses_non_empty_output_dir(tmp_path):
     assert result.exit_code != 0
     assert "not empty" in result.output
     assert "keep.txt" in result.output
+    assert "4.0.6 or earlier" in result.output
     assert keep.read_text() == "not ours"
     assert not (tmp_path / "index.html").exists()
 
@@ -162,3 +163,15 @@ def test_html_only_reports_unreadable_output_dir(tmp_path):
 
     assert result.exit_code == 1
     assert "Cannot read output directory" in result.output
+
+
+def test_html_only_works_with_archive_on_another_drive(tmp_path, monkeypatch):
+    # What os.path.commonpath does on Windows for paths on different drives
+    def different_drives(paths):
+        raise ValueError("Paths don't have the same drive")
+    monkeypatch.setattr(os.path, "commonpath", different_drives)
+
+    result = freeze(tmp_path / "html_output")
+
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "html_output" / "index.html").exists()

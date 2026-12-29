@@ -70,7 +70,9 @@ Options:
                                   Environment var: SEV_HTML_ONLY (default: false)
   --delete-all-files-from-target-directory-before-generation
                                   With --html-only, delete everything in the output directory, including files
-                                  this tool did not create. Without it, a non-empty output directory is an error.
+                                  and folders this tool did not create, just before the HTML is written. Without
+                                  it, an output directory holding files from anything but an earlier
+                                  --html-only run is an error.
                                   Environment var: SEV_DELETE_ALL_FILES_FROM_TARGET_DIRECTORY_BEFORE_GENERATION (default: false)
   --since [%Y-%m-%d]              Only show messages since this date.
                                   Environment var: SEV_SINCE (default: None)
