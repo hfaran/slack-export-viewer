@@ -6,6 +6,7 @@ import os.path
 from datetime import datetime
 
 from jinja2 import Environment, PackageLoader
+from markupsafe import Markup
 from slackviewer.config import Config
 from slackviewer.constants import SLACKVIEWER_TEMP_PATH
 from slackviewer.reader import Reader
@@ -73,9 +74,10 @@ def export(**kwargs):
 
     css = pkgutil.get_data('slackviewer', 'static/viewer.css').decode('utf-8')
 
-    tmpl = Environment(loader=PackageLoader('slackviewer')).get_template("export_single.html")
+    env = Environment(loader=PackageLoader('slackviewer'), autoescape=True)
+    tmpl = env.get_template("export_single.html")
     if config.template:
-        tmpl = Environment(loader=PackageLoader('slackviewer')).from_string(config.template.read())
+        tmpl = env.from_string(config.template.read())
     r = Reader(config)
     channel_list = sorted(
         [{"channel_name": k, "messages": v} for (k, v) in r.compile_channels().items()],
@@ -114,7 +116,7 @@ def export(**kwargs):
     r.warn_not_found_to_hide_channels()
 
     html = tmpl.render(
-        css=css,
+        css=Markup(css),
         generated_on=datetime.now(),
         workspace_name=r.slack_name(),
         source_file=os.path.basename(config.archive),

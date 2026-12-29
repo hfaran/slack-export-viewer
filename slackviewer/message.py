@@ -6,6 +6,10 @@ import emoji
 import html
 import re
 
+from markupsafe import Markup
+
+from slackviewer.formatter import escape_mrkdwn, escape_text, is_script_url
+
 
 class Message(object):
 
@@ -99,10 +103,11 @@ class Message(object):
         if "blocks" in self._message and self._message["blocks"]:
             text = self._generate_blocks_text(self._message["blocks"])
         else:
-            text = self._message.get("text", "")
-            if not text or text.strip() == "":
+            text = escape_mrkdwn(self._message.get("text") or "")
+            if text.strip() == "":
                 text = "[ MESSAGE TEXT EMPTY ]"
-        return self._formatter.render_text(text)
+        # Markup tells the templates that this is already escaped
+        return Markup(self._formatter.render_text(text))
 
     def _generate_blocks_text(self, blocks):
         """Build a message together from various message["blocks"]"""
@@ -145,7 +150,7 @@ class Message(object):
             return ''.join(self._format_rich_text_element(nested_element) for nested_element in element["elements"])
 
         elif element["type"] == "text":
-            text = element["text"]
+            text = escape_text(element["text"])
             if "style" in element:
                 if "bold" in element["style"] and element["style"]["bold"]:
                     text = f"<b>{text}</b>"
@@ -179,9 +184,9 @@ class Message(object):
         elif element["type"] == "user":
             user = self._formatter.find_user(self.user_message(element['user_id']))
             if user:
-                return f"<b>@{user.display_name}</b>"
+                return f"<b>@{escape_text(user.display_name)}</b>"
             else:
-                return f"<b>[ Unknown user {element['user_id']} ]</b>"
+                return f"<b>[ Unknown user {escape_text(element['user_id'])} ]</b>"
 
         elif element["type"] == "rich_text_list":
             list_text = ""
@@ -198,18 +203,20 @@ class Message(object):
             return list_text
 
         elif element["type"] == "emoji":
+            name = escape_text(element["name"])
             if "unicode" in element:
-                return emoji.emojize(f":{element['name']}:", language='alias')
+                return emoji.emojize(f":{name}:", language='alias')
             else:
-                return element["name"]
+                return name
 
         # Prevent unwanted formatting of preformatted text
         elif element["type"] == "rich_text_preformatted":
             preformatted_text = ""
             for nested_element in element["elements"]:
+                nested_text = self._format_rich_text_element(nested_element)
                 if nested_element["type"] == "text":
-                    nested_element["text"] = nested_element["text"].replace("_", "&#95;")
-                preformatted_text += self._format_rich_text_element(nested_element)
+                    nested_text = nested_text.replace("_", "&#95;")
+                preformatted_text += nested_text
             return f"<pre>{preformatted_text}</pre>"
 
         elif element["type"] == "channel":
@@ -225,45 +232,48 @@ class Message(object):
 
     def _format_block_type(self, text_obj, b_type):
         """Format the text based on the block type"""
+        unsupported = f"unsupported_block({b_type}: {escape_text(str(text_obj))})\n\n"
+
         if b_type == "image":
             if "image_url" in text_obj:
-                image_url = text_obj["image_url"]
-                alt_text = text_obj.get("alt_text", "")
-                title = text_obj.get("title", {}).get("text", "")
+                image_url = escape_text(text_obj["image_url"])
+                alt_text = escape_text(text_obj.get("alt_text", ""))
+                title = escape_text(text_obj.get("title", {}).get("text", ""))
                 return f"<img src='{image_url}' alt='{alt_text}' title='{title}'>\n"
             else:
                 logging.warning(f"Block Type {b_type}: Missing 'image_url' in {text_obj}")
-                return f"unsupported_block({b_type}: {text_obj})\n\n"
+                return unsupported
 
         if b_type == "context":
             if "type" in text_obj and text_obj["type"] == "image":
                 if "image_url" in text_obj:
-                    image_url = text_obj["image_url"]
-                    alt_text = text_obj.get("alt_text", "")
+                    image_url = escape_text(text_obj["image_url"])
+                    alt_text = escape_text(text_obj.get("alt_text", ""))
                     return f"<img src='{image_url}' alt='{alt_text}'>\n"
                 else:
                     logging.warning(f"Block Type {b_type}: Missing 'image_url' in {text_obj}")
-                    return f"unsupported_block({b_type}: {text_obj})\n\n"
+                    return unsupported
             elif "text" in text_obj:
-                text = text_obj["text"]
+                text = escape_mrkdwn(text_obj["text"])
                 return f"<small>{text}</small>\n"
             else:
                 logging.warning(f"Block Type {b_type}: Missing 'text' in {text_obj}")
-                return f"unsupported_block({b_type}: {text_obj})\n\n"
+                return unsupported
 
         if "text" not in text_obj:
             logging.warning(f"Block Type {b_type}: Missing 'text' in {text_obj}")
-            return f"unsupported_block({b_type}: {text_obj})\n\n"
+            return unsupported
 
         text = text_obj["text"]
 
         if "type" in text_obj and text_obj["type"] not in ["plain_text", "mrkdwn", "button"]:
             logging.warning(f"Block Type {b_type}: Unsupported text type '{text_obj['type']}' for {text_obj}")
-            return f"unsupported_block({b_type}: {text})\n\n"
+            return f"unsupported_block({b_type}: {escape_text(str(text))})\n\n"
 
         if "type" in text_obj and text_obj["type"] == "button":
             if "text" in text_obj['text']:
                 text = f"Slack_Button({text['text']})"
+        text = escape_mrkdwn(str(text))
 
         if b_type == "header":
             return f"*{text}*\n\n"
@@ -273,7 +283,7 @@ class Message(object):
             return f"Slack_Action({text})\n"
         else:
             logging.warning(f"Unsupported block type '{b_type}' for {text_obj}")
-            return f"unsupported_block({b_type}: {text_obj}\n\n)"
+            return unsupported
 
 
     def user_message(self, user_id):
@@ -333,6 +343,7 @@ class LinkAttachment():
 
     # Fields that need to be processed for markup (and possibly markdown)
     _TEXT_FIELDS = {"pretext", "text", "footer"}
+    _LINK_FIELDS = {"title_link", "author_link"}
 
     def __init__(self, attachment_type, raw, formatter):
         self._type = attachment_type
@@ -343,8 +354,13 @@ class LinkAttachment():
         content = self._raw[key]
         if content and key in self._TEXT_FIELDS:
             process_markdown = (key in self._raw.get("mrkdwn_in", []))
-            content = self._formatter.render_text(content, process_markdown)
+            content = self._render(content, process_markdown)
+        elif key in self._LINK_FIELDS and is_script_url(content):
+            content = ""
         return content
+
+    def _render(self, text, process_markdown):
+        return Markup(self._formatter.render_text(escape_mrkdwn(text), process_markdown))
 
     def thumbnail(self, size=None):
         size = size if size else self._DEFAULT_THUMBNAIL_SIZE
@@ -385,10 +401,8 @@ class LinkAttachment():
 
     @property
     def link(self):
-        if "from_url" in self._raw:
-            return self._raw["from_url"]
-        else:
-            return self._raw.get("url_private")
+        url = self._raw["from_url"] if "from_url" in self._raw else self._raw.get("url_private")
+        return "" if is_script_url(url) else url
 
     @property
     def fields(self):
@@ -403,6 +417,6 @@ class LinkAttachment():
         if fields:
             logging.debug("Rendering with markdown markdown %s for %s", process_markdown, fields)
         return [
-            {"title": e["title"], "short": e.get("short", False), "value": self._formatter.render_text(e["value"], process_markdown)}
+            {"title": e["title"], "short": e.get("short", False), "value": self._render(e["value"], process_markdown)}
             for e in fields
         ]

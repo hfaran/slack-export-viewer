@@ -1,3 +1,4 @@
+import html
 import logging
 import re
 import sys
@@ -13,12 +14,65 @@ if sys.version_info[0] == 2:
     reload(sys)
     sys.setdefaultencoding('utf8')
 
+# The escape_* functions below leave no raw "<", quote or backtick in text from an export, so
+# neither the text itself nor the Markdown step in render_text can turn it into a tag or an attribute.
+_LINK = r"<(?P<url>(?:https?|mailto):[^<>\"\s|]+)(?:\|(?P<label>[^<>]*))?>"
+_LINK_IN_CODE_PAT = re.compile(_LINK)
+_MRKDWN_PAT = re.compile(
+    r"```(?P<block>.+?)```|`(?P<code>[^`\n]+)`"
+    # Kept as they are, for render_text to look up
+    r"|(?P<mention><(?:[@#]\w+(?:\|[^<>\"'`]*)?|!(?P<all>channel|here|everyone)(?:\|@(?P=all))?)>)"
+    r"|" + _LINK + r"|[<\"'`]",
+    re.DOTALL)
+_HREF_PAT = re.compile(r'(\bhref=")([^"]*)(?=")')
+
+
+def is_script_url(url):
+    """Whether following this link could run script, ignoring whitespace as browsers do"""
+    url = re.sub(r"[\x00-\x20]", "", html.unescape(url or ""))
+    return url.lower().startswith(("javascript:", "vbscript:", "data:"))
+
+
+def escape_text(text):
+    """Escape text that an export stores exactly as typed: rich text elements and names"""
+    return html.escape(str(text)).replace("`", "&#96;")
+
+
+def _as_entities(text, characters):
+    return re.sub("[" + re.escape(characters) + "]", lambda m: "&#{};".format(ord(m[0])), text)
+
+
+def _escape_code(code):
+    code = _LINK_IN_CODE_PAT.sub(lambda m: m["label"] or m["url"], code)
+    # Also hide the characters that Markdown would format
+    return _as_entities(code, "<\"'`*_-[]!\\")
+
+
+def _escape_mrkdwn_match(match):
+    if match["block"]:
+        return "<pre>{}</pre>".format(_escape_code(match["block"].strip("\n")))
+    if match["code"]:
+        return "<code>{}</code>".format(_escape_code(match["code"]))
+    if match["mention"]:
+        return match["mention"]
+    if match["url"]:
+        label = match["label"] or _as_entities(match["url"], "_*")
+        return '<a href="{}">{}</a>'.format(_as_entities(match["url"], "'`*"), _as_entities(label, "\"'`"))
+    return _as_entities(match[0], "<\"'`")
+
+
+def escape_mrkdwn(text):
+    """
+    Escape text in Slack's own markup, where an export already escapes &, < and > as typed.
+    Links and code become HTML here.
+    """
+    return _MRKDWN_PAT.sub(_escape_mrkdwn_match, text)
+
+
 class SlackFormatter(object):
     "This formats messages and provides access to workspace-wide data (user and channel metadata)."
 
     # Class-level constants for precompilation of frequently-reused regular expressions
-    # URL detection relies on http://stackoverflow.com/a/1547940/1798683
-    _LINK_PAT = re.compile(r"<(https|http|mailto):[A-Za-z0-9_\.\-\/\?\,\=\#\:\@]+\|[^>]+>")
     _MENTION_PAT = re.compile(r"<((?:#C|@[UB])\w+)(?:\|([A-Za-z0-9.-_]*))?>")
     _HASHTAG_PAT = re.compile(r"(^| )#[A-Za-z][\w\.\-\_]+( |$)")
 
@@ -52,6 +106,7 @@ class SlackFormatter(object):
         logging.error("unable to find user in %s", message)
 
     def render_text(self, message, process_markdown=True):
+        """Turn text into HTML. It must already be escaped, by one of the escape_* functions above."""
         message = message.replace("<!channel>", "@channel")
         message = message.replace("<!channel|@channel>", "@channel")
         message = message.replace("<!here>", "@here")
@@ -61,8 +116,6 @@ class SlackFormatter(object):
 
         # Handle mentions of users, channels and bots (e.g "<@U0BM1CGQY|calvinchanubc> has joined the channel")
         message = self._MENTION_PAT.sub(self._sub_annotated_mention, message)
-        # Handle links
-        message = self._LINK_PAT.sub(self._sub_hyperlink, message)
         # Handle hashtags (that are meant to be hashtags and not headings)
         message = self._HASHTAG_PAT.sub(self._sub_hashtag, message)
 
@@ -88,6 +141,8 @@ class SlackFormatter(object):
                     "pyshell"
                 ]
             ).strip()
+            # Markdown has link syntax of its own
+            message = _HREF_PAT.sub(lambda m: m[1] + ("" if is_script_url(m[2]) else m[2]), message)
 
         # Special handling cases for lists
         message = message.replace("\n\n<ul>", "<ul>")
@@ -128,22 +183,13 @@ class SlackFormatter(object):
             mention_format = "<b>#{}</b>"
             if not annotation:
                 channel = self.__CHANNEL_DATA.get(ref_id)
-                annotation = channel["name"] if channel else ref_id
+                annotation = escape_text(channel["name"]) if channel else ref_id
         else:
             mention_format = "@{}"
             if not annotation:
                 user = self.__USER_DATA.get(ref_id)
-                annotation = user.display_name if user else ref_id
+                annotation = escape_text(user.display_name) if user else ref_id
         return mention_format.format(annotation)
-
-    def _sub_hyperlink(self, matchobj):
-        compound = matchobj.group(0)[1:-1]
-        if len(compound.split("|")) == 2:
-            url, title = compound.split("|")
-        else:
-            url, title = compound, compound
-        result = "<a href=\"{url}\">{title}</a>".format(url=url, title=title)
-        return result
 
     def _sub_hashtag(self, matchobj):
         text = matchobj.group(0)
