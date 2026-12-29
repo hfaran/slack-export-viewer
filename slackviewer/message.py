@@ -215,10 +215,11 @@ class Message(object):
         elif element["type"] == "channel":
             channel_id = element["channel_id"]
             channel_name = self._formatter.find_channel(channel_id)
-            if channel_name:
-                return f"<a href='https://{self.slack_name}.slack.com/archives/{channel_id}'>{channel_name}</a>"
-            else:
-                return f"<a href='https://{self.slack_name}.slack.com/archives/{channel_id}'>[ Unknown channel {channel_id} ]</a>"
+            label = f"#{channel_name}" if channel_name else f"[ Unknown channel {channel_id} ]"
+            # render_text would turn underscores in the name into italics
+            label = html.escape(label).replace("_", "&#95;")
+            url = html.escape(f"https://{self.slack_name}.slack.com/archives/{channel_id}")
+            return f"<a href='{url}'>{label}</a>"
 
         logging.warning(f"Unsupported rich text element type '{element['type']}' for {element}")
         return ""
