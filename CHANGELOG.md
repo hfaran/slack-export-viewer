@@ -6,6 +6,15 @@ GitHub release notes. Releases from before this file existed are on the
 
 <!-- new releases are inserted below this line by scripts/release.py -->
 
+## 4.0.6 (2026-12-29)
+
+### What's Changed
+* fix: stop scripts in exports from running in the viewer by @hfaran in https://github.com/hfaran/slack-export-viewer/pull/269
+* fix: show messages that mention a channel by @hfaran in https://github.com/hfaran/slack-export-viewer/pull/270
+
+
+**Full Changelog**: https://github.com/hfaran/slack-export-viewer/compare/4.0.5...4.0.6
+
 ## 4.0.5 (2026-12-29)
 
 ### What's Changed
