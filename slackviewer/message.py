@@ -6,6 +6,10 @@ import emoji
 import html
 import re
 
+from markupsafe import Markup
+
+from slackviewer.formatter import escape_mrkdwn, escape_text, is_script_url
+
 
 def _rich_label(element, formatter):
     kind = element.get("type")
@@ -34,6 +38,8 @@ def _block_text(block, formatter):
     text = block.get("text") or ""
     if isinstance(text, dict):
         text = text.get("text", "")
+    if block.get("type") not in ("text", "rich_text_preformatted"):
+        text = formatter.search_text(text)
     elements = block.get("elements") or []
     # Inline formatting can split a word across adjacent rich text elements.
     separator = "" if block.get("type") == "rich_text_section" else "\n"
@@ -123,14 +129,11 @@ class Message(object):
 
     @property
     def search_text(self):
-        # Use the same precedence as msg, without rendering Markdown for every
-        # message in the archive or searching the HTML produced by the formatter.
+        # Follow msg's block precedence without rendering every hit as HTML.
         blocks = self._message.get("blocks")
         if blocks:
-            text = "\n".join(_block_text(block, self._formatter) for block in blocks)
-        else:
-            text = self._message.get("text") or ""
-        return html.unescape(self._formatter.replace_mentions(text, plain=True))
+            return "\n".join(_block_text(block, self._formatter) for block in blocks)
+        return self._formatter.search_text(self._message.get("text") or "")
 
     @property
     def msg(self):
@@ -145,10 +148,11 @@ class Message(object):
         if "blocks" in self._message and self._message["blocks"]:
             text = self._generate_blocks_text(self._message["blocks"])
         else:
-            text = self._message.get("text", "")
-            if not text or text.strip() == "":
+            text = escape_mrkdwn(self._message.get("text") or "")
+            if text.strip() == "":
                 text = "[ MESSAGE TEXT EMPTY ]"
-        return self._formatter.render_text(text)
+        # Markup tells the templates that this is already escaped
+        return Markup(self._formatter.render_text(text))
 
     def _generate_blocks_text(self, blocks):
         """Build a message together from various message["blocks"]"""
@@ -191,7 +195,7 @@ class Message(object):
             return ''.join(self._format_rich_text_element(nested_element) for nested_element in element["elements"])
 
         elif element["type"] == "text":
-            text = element["text"]
+            text = escape_text(element["text"])
             if "style" in element:
                 if "bold" in element["style"] and element["style"]["bold"]:
                     text = f"<b>{text}</b>"
@@ -220,7 +224,7 @@ class Message(object):
 
 
         elif element["type"] == "user":
-            return f"<b>{html.escape(_rich_label(element, self._formatter))}</b>"
+            return f"<b>{escape_text(_rich_label(element, self._formatter))}</b>"
 
         elif element["type"] == "rich_text_list":
             list_text = ""
@@ -237,66 +241,73 @@ class Message(object):
             return list_text
 
         elif element["type"] == "emoji":
-            return _rich_label(element, self._formatter)
+            return escape_text(_rich_label(element, self._formatter))
 
         # Prevent unwanted formatting of preformatted text
         elif element["type"] == "rich_text_preformatted":
             preformatted_text = ""
             for nested_element in element["elements"]:
+                nested_text = self._format_rich_text_element(nested_element)
                 if nested_element["type"] == "text":
-                    nested_element["text"] = nested_element["text"].replace("_", "&#95;")
-                preformatted_text += self._format_rich_text_element(nested_element)
+                    nested_text = nested_text.replace("_", "&#95;")
+                preformatted_text += nested_text
             return f"<pre>{preformatted_text}</pre>"
 
         elif element["type"] == "channel":
             channel_id = element["channel_id"]
-            label = html.escape(_rich_label(element, self._formatter))
-            return f"<a href='https://{self.slack_name}.slack.com/archives/{channel_id}'>{label}</a>"
+            label = _rich_label(element, self._formatter)
+            # render_text would turn underscores in the name into italics
+            label = html.escape(label).replace("_", "&#95;")
+            url = html.escape(f"https://{self.slack_name}.slack.com/archives/{channel_id}")
+            return f"<a href='{url}'>{label}</a>"
 
         logging.warning(f"Unsupported rich text element type '{element['type']}' for {element}")
         return ""
 
     def _format_block_type(self, text_obj, b_type):
         """Format the text based on the block type"""
+        unsupported = f"unsupported_block({b_type}: {escape_text(str(text_obj))})\n\n"
+
         if b_type == "image":
             if "image_url" in text_obj:
-                image_url = text_obj["image_url"]
-                alt_text = text_obj.get("alt_text", "")
-                title = text_obj.get("title", {}).get("text", "")
+                image_url = escape_text(text_obj["image_url"])
+                alt_text = escape_text(text_obj.get("alt_text", ""))
+                title = escape_text(text_obj.get("title", {}).get("text", ""))
                 return f"<img src='{image_url}' alt='{alt_text}' title='{title}'>\n"
             else:
                 logging.warning(f"Block Type {b_type}: Missing 'image_url' in {text_obj}")
-                return f"unsupported_block({b_type}: {text_obj})\n\n"
+                return unsupported
 
         if b_type == "context":
             if "type" in text_obj and text_obj["type"] == "image":
                 if "image_url" in text_obj:
-                    image_url = text_obj["image_url"]
-                    alt_text = text_obj.get("alt_text", "")
+                    image_url = escape_text(text_obj["image_url"])
+                    alt_text = escape_text(text_obj.get("alt_text", ""))
                     return f"<img src='{image_url}' alt='{alt_text}'>\n"
                 else:
                     logging.warning(f"Block Type {b_type}: Missing 'image_url' in {text_obj}")
-                    return f"unsupported_block({b_type}: {text_obj})\n\n"
+                    return unsupported
             elif "text" in text_obj:
-                text = text_obj["text"]
+                text = escape_mrkdwn(text_obj["text"])
                 return f"<small>{text}</small>\n"
             else:
                 logging.warning(f"Block Type {b_type}: Missing 'text' in {text_obj}")
-                return f"unsupported_block({b_type}: {text_obj})\n\n"
+                return unsupported
 
         if "text" not in text_obj:
             logging.warning(f"Block Type {b_type}: Missing 'text' in {text_obj}")
-            return f"unsupported_block({b_type}: {text_obj})\n\n"
+            return unsupported
 
         text = text_obj["text"]
 
         if "type" in text_obj and text_obj["type"] not in ["plain_text", "mrkdwn", "button"]:
             logging.warning(f"Block Type {b_type}: Unsupported text type '{text_obj['type']}' for {text_obj}")
-            return f"unsupported_block({b_type}: {text})\n\n"
+            return f"unsupported_block({b_type}: {escape_text(str(text))})\n\n"
 
         if "type" in text_obj and text_obj["type"] == "button":
             if "text" in text_obj['text']:
                 text = f"Slack_Button({text['text']})"
+        text = escape_mrkdwn(str(text))
 
         if b_type == "header":
             return f"*{text}*\n\n"
@@ -306,7 +317,7 @@ class Message(object):
             return f"Slack_Action({text})\n"
         else:
             logging.warning(f"Unsupported block type '{b_type}' for {text_obj}")
-            return f"unsupported_block({b_type}: {text_obj}\n\n)"
+            return unsupported
 
 
     def user_message(self, user_id):
@@ -366,6 +377,7 @@ class LinkAttachment():
 
     # Fields that need to be processed for markup (and possibly markdown)
     _TEXT_FIELDS = {"pretext", "text", "footer"}
+    _LINK_FIELDS = {"title_link", "author_link"}
 
     def __init__(self, attachment_type, raw, formatter):
         self._type = attachment_type
@@ -376,8 +388,13 @@ class LinkAttachment():
         content = self._raw[key]
         if content and key in self._TEXT_FIELDS:
             process_markdown = (key in self._raw.get("mrkdwn_in", []))
-            content = self._formatter.render_text(content, process_markdown)
+            content = self._render(content, process_markdown)
+        elif key in self._LINK_FIELDS and is_script_url(content):
+            content = ""
         return content
+
+    def _render(self, text, process_markdown):
+        return Markup(self._formatter.render_text(escape_mrkdwn(text), process_markdown))
 
     def thumbnail(self, size=None):
         size = size if size else self._DEFAULT_THUMBNAIL_SIZE
@@ -418,10 +435,8 @@ class LinkAttachment():
 
     @property
     def link(self):
-        if "from_url" in self._raw:
-            return self._raw["from_url"]
-        else:
-            return self._raw.get("url_private")
+        url = self._raw["from_url"] if "from_url" in self._raw else self._raw.get("url_private")
+        return "" if is_script_url(url) else url
 
     @property
     def fields(self):
@@ -436,6 +451,6 @@ class LinkAttachment():
         if fields:
             logging.debug("Rendering with markdown markdown %s for %s", process_markdown, fields)
         return [
-            {"title": e["title"], "short": e.get("short", False), "value": self._formatter.render_text(e["value"], process_markdown)}
+            {"title": e["title"], "short": e.get("short", False), "value": self._render(e["value"], process_markdown)}
             for e in fields
         ]

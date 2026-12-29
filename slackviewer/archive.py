@@ -72,7 +72,15 @@ def extract_archive(filepath):
         # Extract zip
         with zipfile.ZipFile(filepath) as zip:
             print("{} extracting to {}...".format(filepath, extracted_path))
-            zip.extractall(path=extracted_path)
+            for info in zip.infolist():
+                # Names without the UTF-8 flag are decoded as cp437, but some
+                # exports store UTF-8 bytes there without setting the flag.
+                if not info.flag_bits & 0x800:
+                    try:
+                        info.filename = info.filename.encode("cp437").decode("utf-8")
+                    except UnicodeError:
+                        pass  # a real cp437 name, keep it
+                zip.extract(info, path=extracted_path)
 
         print("{} extracted to {}".format(filepath, extracted_path))
 

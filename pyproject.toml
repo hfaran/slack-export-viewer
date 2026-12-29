@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "slack-export-viewer"
-version = "4.0.4"
+version = "4.0.6"
 description = "Slack Export Archive Viewer"
 authors = ["hfaran"]
 license = "MIT"

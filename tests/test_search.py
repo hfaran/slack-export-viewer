@@ -203,3 +203,12 @@ def test_direct_message_resolves_only_selected_channel_names(tmp_path):
     dm = reader.compile_dm_messages()["D1"][0]
     assert dm.search_text == "In #general and #C2"
     assert reader.compile_mpim_messages()["mpdm-team"][0].search_text == "#general"
+
+
+def test_search_distinguishes_slack_markup_from_literal_rich_text():
+    msg = message("See <https://hidden.example|docs> with <@U1> and `<@U1>`")
+    assert msg.search_text == "See docs with @Alice and <@U1>"
+    rich = message("", blocks=[{"type": "rich_text", "elements": [
+        {"type": "text", "text": "<@U1> &amp;"},
+    ]}])
+    assert rich.search_text == "<@U1> &amp;"
