@@ -7,18 +7,38 @@ import html
 import re
 
 
-def _block_text(block):
+def _rich_label(element, formatter):
+    kind = element.get("type")
+    if kind == "link":
+        return element.get("text") or element.get("url") or ""
+    if kind == "user":
+        user_id = element.get("user_id")
+        user = formatter.find_user({"user": user_id})
+        return f"@{user.display_name}" if user else f"[ Unknown user {user_id} ]"
+    if kind == "channel":
+        channel_id = element.get("channel_id")
+        name = formatter.find_channel(channel_id)
+        return f"#{name}" if name else f"[ Unknown channel {channel_id} ]"
+    if kind == "emoji":
+        name = element.get("name", "")
+        return emoji.emojize(f":{name}:", language="alias") if "unicode" in element else name
+
+
+def _block_text(block, formatter):
     """Extract text without including Slack metadata or generating HTML."""
     if not isinstance(block, dict):
         return ""
+    label = _rich_label(block, formatter)
+    if label is not None:
+        return label
     text = block.get("text") or ""
     if isinstance(text, dict):
         text = text.get("text", "")
     elements = block.get("elements") or []
     # Inline formatting can split a word across adjacent rich text elements.
     separator = "" if block.get("type") == "rich_text_section" else "\n"
-    body = separator.join(_block_text(element) for element in elements)
-    fields = (_block_text(field) for field in block.get("fields") or [])
+    body = separator.join(_block_text(element, formatter) for element in elements)
+    fields = (_block_text(field, formatter) for field in block.get("fields") or [])
     return "\n".join(part for part in (text, body, *fields) if part)
 
 
@@ -107,10 +127,10 @@ class Message(object):
         # message in the archive or searching the HTML produced by the formatter.
         blocks = self._message.get("blocks")
         if blocks:
-            text = "\n".join(_block_text(block) for block in blocks)
+            text = "\n".join(_block_text(block, self._formatter) for block in blocks)
         else:
             text = self._message.get("text") or ""
-        return html.unescape(text)
+        return html.unescape(self._formatter.replace_mentions(text, plain=True))
 
     @property
     def msg(self):
@@ -180,11 +200,8 @@ class Message(object):
             return text
 
         elif element["type"] == "link":
-            text = element.get('text', "")
+            text = _rich_label(element, self._formatter)
             url = element.get('url', '')
-
-            if not text:
-                text = url
 
             # Escape HTML special characters in both text and URL
             text = html.escape(text, quote=True)
@@ -203,11 +220,7 @@ class Message(object):
 
 
         elif element["type"] == "user":
-            user = self._formatter.find_user(self.user_message(element['user_id']))
-            if user:
-                return f"<b>@{user.display_name}</b>"
-            else:
-                return f"<b>[ Unknown user {element['user_id']} ]</b>"
+            return f"<b>{html.escape(_rich_label(element, self._formatter))}</b>"
 
         elif element["type"] == "rich_text_list":
             list_text = ""
@@ -224,10 +237,7 @@ class Message(object):
             return list_text
 
         elif element["type"] == "emoji":
-            if "unicode" in element:
-                return emoji.emojize(f":{element['name']}:", language='alias')
-            else:
-                return element["name"]
+            return _rich_label(element, self._formatter)
 
         # Prevent unwanted formatting of preformatted text
         elif element["type"] == "rich_text_preformatted":
@@ -240,11 +250,8 @@ class Message(object):
 
         elif element["type"] == "channel":
             channel_id = element["channel_id"]
-            channel_name = self._formatter.find_channel(channel_id)
-            if channel_name:
-                return f"<a href='https://{self.slack_name}.slack.com/archives/{channel_id}'>{channel_name}</a>"
-            else:
-                return f"<a href='https://{self.slack_name}.slack.com/archives/{channel_id}'>[ Unknown channel {channel_id} ]</a>"
+            label = html.escape(_rich_label(element, self._formatter))
+            return f"<a href='https://{self.slack_name}.slack.com/archives/{channel_id}'>{label}</a>"
 
         logging.warning(f"Unsupported rich text element type '{element['type']}' for {element}")
         return ""

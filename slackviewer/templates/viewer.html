@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 {% from "util.html" import render_message %}
+{% macro member_names(users) -%}
+    {%- for user in users -%}
+        {{ user.real_name or user.name }}{{ ", " if not loop.last }}
+    {%- endfor -%}
+{%- endmacro %}
 <head>
     <meta charset="UTF-8">
     <title>Slack Export - {% if results is defined %}Search{% else %}#{{ name }}{% endif %}</title>
@@ -51,8 +56,7 @@
             {% for dm in dm_users %}
                 <li class="dm{% if dm['id'] == id %} active{% endif %}">
                     <a href="{{ url_for('dm_id', id=dm['id']) }}">
-                        &#128100; {{ dm["users"][0].real_name if dm["users"][0].real_name else dm["users"][0].name }}
-                        {% if dm["users"][1] %}, {{ dm["users"][1].real_name if dm["users"][1].real_name else dm["users"][1].name }}{% endif %}
+                        &#128100; {{ member_names(dm["users"]) }}
                     </a>
                 </li>
             {% endfor %}
@@ -64,10 +68,7 @@
             {% for mpim in mpim_users %}
                 <li class="mpim{% if mpim['name'] == name %} active{% endif %}">
                     <a href="{{ url_for('mpim_name', name=mpim['name']) }}">
-                        &#128101;
-                        {% for user in mpim["users"] %}
-                        {{ user.real_name if user.real_name else user.name }},
-                        {% endfor %}
+                        &#128101; {{ member_names(mpim["users"]) }}
                     </a>
                 </li>
             {% endfor %}
@@ -80,7 +81,7 @@
             <h2>Search results</h2>
             {% for result in results %}
                 <article class="search-result">
-                    <a href="{{ result.url }}">{{ result.conversation }} · {{ result.message.time }}</a>
+                    <a href="{{ result.url }}">{{ result.label }} {{ member_names(result.users) if result.users else result.name }} · {{ result.message.time }}</a>
                     <strong>{{ result.message.username }}</strong>
                     <p>{{ result.before }}<mark>{{ result.match }}</mark>{{ result.after }}</p>
                 </article>

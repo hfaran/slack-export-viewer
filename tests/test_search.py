@@ -1,13 +1,18 @@
+import json
+
+
 import pytest
 
 from slackviewer.app import app
+from slackviewer.config import Config
 from slackviewer.formatter import SlackFormatter
 from slackviewer.message import Message
+from slackviewer.reader import Reader
 from slackviewer.user import User
 
 
 def message(text, **fields):
-    formatter = SlackFormatter({"U1": User({"name": "Alice"})}, {})
+    formatter = SlackFormatter({"U1": User({"name": "Alice"})}, {"C1": {"name": "general"}})
     data = {"text": text, "ts": "1700000000.001", "user": "U1", **fields}
     return Message(formatter, data, "C1", "test")
 
@@ -126,3 +131,75 @@ def test_section_text_and_fields_are_searchable(client):
 @pytest.mark.parametrize("data", [{"page": "0"}, {"page": "9" * 80}, {"q": "x" * 201}])
 def test_invalid_search_bounds(client, data):
     assert client.post("/search/", data=data).status_code == 400
+
+
+@pytest.mark.parametrize(("element", "visible"), [
+    ({"type": "link", "url": "https://example.org/docs"}, "https://example.org/docs"),
+    ({"type": "user", "user_id": "U1"}, "@Alice"),
+    ({"type": "channel", "channel_id": "C1"}, "#general"),
+    ({"type": "emoji", "name": "rocket", "unicode": "1f680"}, "🚀"),
+    ({"type": "emoji", "name": "custom-wave"}, "custom-wave"),
+    ({"type": "user", "user_id": "U9"}, "[ Unknown user U9 ]"),
+    ({"type": "channel", "channel_id": "C9"}, "[ Unknown channel C9 ]"),
+])
+def test_search_uses_visible_rich_text(client, element, visible):
+    msg = message("", blocks=[{"type": "rich_text", "elements": [
+        {"type": "rich_text_section", "elements": [
+            {"type": "text", "text": "See "}, element,
+            {"type": "text", "text": " now"},
+        ]},
+    ]}])
+    app.channels["general"] = [msg]
+    assert f"See <mark>{visible}</mark> now" in search(client, visible)
+    assert visible in msg.msg
+
+
+def test_search_keeps_hidden_link_targets_out_of_excerpts(client):
+    app.channels["general"] = [message("", blocks=[{"type": "rich_text", "elements": [
+        {"type": "link", "url": "https://hidden.example", "text": "Guide"},
+    ]}])]
+    assert "<mark>Guide</mark>" in search(client, "guide")
+    assert "No messages found" in search(client, "hidden.example")
+
+
+def test_search_resolves_mentions_in_plain_messages_and_sections(client):
+    text = "Hi <@U1> in <#C1> and <@U2|guest> with <@U3>"
+    app.channels["general"] = [message(text), message("", blocks=[
+        {"type": "section", "text": {"type": "mrkdwn", "text": text}},
+    ])]
+    result = search(client, "alice")
+    assert result.count("Hi @<mark>Alice</mark> in #general and @guest with @U3") == 2
+    assert "No messages found" in search(client, "U1")
+
+
+def test_search_uses_sidebar_names_for_direct_messages(client):
+    users = [User({"name": "a", "real_name": "Alice & Co"}), User({"name": "bob"})]
+    app.dm_users = [{"id": "D1", "users": users}]
+    app.mpim_users = [{"name": "team", "users": [*users, User({"name": "charlie"})]}]
+    html = search(client, "find me")
+    assert 'href="/dm/D1/#message-0">DM Alice &amp; Co, bob ·' in html
+    assert 'href="/mpim/team/#message-0">Group DM Alice &amp; Co, bob, charlie ·' in html
+
+
+def test_direct_message_resolves_only_selected_channel_names(tmp_path):
+    (tmp_path / "users.json").write_text('[{"id":"U1","name":"alice"}]')
+    (tmp_path / "channels.json").write_text(json.dumps([
+        {"id": "C1", "name": "general"}, {"id": "C2", "name": "hidden"},
+    ]))
+    (tmp_path / "dms.json").write_text('[{"id":"D1"}]')
+    (tmp_path / "D1").mkdir()
+    (tmp_path / "D1" / "day.json").write_text(json.dumps([
+        {"ts": "1", "user": "U1", "text": "In <#C1> and <#C2>"},
+    ]))
+    (tmp_path / "mpims.json").write_text('[{"id":"G1","name":"mpdm-team"}]')
+    (tmp_path / "mpdm-team").mkdir()
+    (tmp_path / "mpdm-team" / "day.json").write_text(json.dumps([
+        {"ts": "2", "user": "U1", "blocks": [{"type": "rich_text", "elements": [
+            {"type": "channel", "channel_id": "C1"},
+        ]}]},
+    ]))
+    reader = Reader(Config({"archive": str(tmp_path), "hide_channels": "hidden"}))
+    reader.compile_channels()
+    dm = reader.compile_dm_messages()["D1"][0]
+    assert dm.search_text == "In #general and #C2"
+    assert reader.compile_mpim_messages()["mpdm-team"][0].search_text == "#general"

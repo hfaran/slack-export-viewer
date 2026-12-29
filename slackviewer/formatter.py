@@ -51,7 +51,11 @@ class SlackFormatter(object):
             return self.__USER_DATA.get(user_id)
         logging.error("unable to find user in %s", message)
 
-    def render_text(self, message, process_markdown=True):
+    def find_channel(self, channel_id):
+        channel = self.__CHANNEL_DATA.get(channel_id)
+        return channel.get("name") if channel else None
+
+    def replace_mentions(self, message, *, plain=False):
         message = message.replace("<!channel>", "@channel")
         message = message.replace("<!channel|@channel>", "@channel")
         message = message.replace("<!here>", "@here")
@@ -60,7 +64,12 @@ class SlackFormatter(object):
         message = message.replace("<!everyone|@everyone>", "@everyone")
 
         # Handle mentions of users, channels and bots (e.g "<@U0BM1CGQY|calvinchanubc> has joined the channel")
-        message = self._MENTION_PAT.sub(self._sub_annotated_mention, message)
+        return self._MENTION_PAT.sub(
+            lambda match: self._sub_annotated_mention(match, plain), message
+        )
+
+    def render_text(self, message, process_markdown=True):
+        message = self.replace_mentions(message)
         # Handle links
         message = self._LINK_PAT.sub(self._sub_hyperlink, message)
         # Handle hashtags (that are meant to be hashtags and not headings)
@@ -121,14 +130,12 @@ class SlackFormatter(object):
         message = message.replace(":simple_smile:", ":slightly_smiling_face:")
         return message
 
-    def _sub_annotated_mention(self, matchobj):
+    def _sub_annotated_mention(self, matchobj, plain):
         ref_id = matchobj.group(1)[1:]  # drop #/@ from the start, we don't care
         annotation = matchobj.group(2)
         if ref_id.startswith('C'):
-            mention_format = "<b>#{}</b>"
-            if not annotation:
-                channel = self.__CHANNEL_DATA.get(ref_id)
-                annotation = channel["name"] if channel else ref_id
+            mention_format = "#{}" if plain else "<b>#{}</b>"
+            annotation = annotation or self.find_channel(ref_id) or ref_id
         else:
             mention_format = "@{}"
             if not annotation:

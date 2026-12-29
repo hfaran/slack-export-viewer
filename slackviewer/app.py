@@ -40,12 +40,13 @@ def _render_viewer(**context):
 def _matches(query):
     pattern = re.compile(re.escape(query), re.IGNORECASE)
     # Only visit the conversations already selected by the archive reader.
-    for conversations, label, endpoint, key in (
-        (app.channels, "#", "channel_name", "name"),
-        (app.groups, "Private channel", "group_name", "name"),
-        (app.dms, "DM", "dm_id", "id"),
-        (app.mpims, "Group DM", "mpim_name", "name"),
+    for conversations, label, endpoint, key, members in (
+        (app.channels, "#", "channel_name", "name", ()),
+        (app.groups, "Private channel", "group_name", "name", ()),
+        (app.dms, "DM", "dm_id", "id", app.dm_users),
+        (app.mpims, "Group DM", "mpim_name", "name", app.mpim_users),
     ):
+        participants = {entry[key]: entry["users"] for entry in members}
         for name, messages in (conversations or {}).items():
             for index, message in enumerate(messages):
                 text = message.search_text
@@ -55,7 +56,9 @@ def _matches(query):
                 start, end = match.span()
                 yield {
                     "url": flask.url_for(endpoint, **{key: name}, _anchor=f"message-{index}"),
-                    "conversation": f"{label} {name}",
+                    "label": label,
+                    "name": name,
+                    "users": participants.get(name),
                     "message": message,
                     "before": ("…" if start > 80 else "") + text[max(0, start - 80):start],
                     "match": match.group(),
