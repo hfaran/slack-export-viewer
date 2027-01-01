@@ -6,6 +6,17 @@ GitHub release notes. Releases from before this file existed are on the
 
 <!-- new releases are inserted below this line by scripts/release.py -->
 
+## 4.0.7 (2027-01-01)
+
+### What's Changed
+* ci(deps): bump amannn/action-semantic-pull-request from 6.1.4 to 6.1.5 in the actions group by @dependabot[bot] in https://github.com/hfaran/slack-export-viewer/pull/271
+* fix: show who wrote a message if users.json does not list them by @1Diti1 in https://github.com/hfaran/slack-export-viewer/pull/272
+
+### New Contributors
+* @1Diti1 made their first contribution in https://github.com/hfaran/slack-export-viewer/pull/272
+
+**Full Changelog**: https://github.com/hfaran/slack-export-viewer/compare/4.0.6...4.0.7
+
 ## 4.0.6 (2026-12-29)
 
 ### What's Changed
