@@ -198,6 +198,12 @@ Exported to slack-export.html
 ```
 
 
+## Searching messages
+
+In the live viewer, enter a word or phrase in the sidebar and press Enter. Search matches literal text without regard to case, including text in message blocks and thread replies. Select a result to jump to that message in its conversation.
+
+Search scans the conversations loaded by the viewer, including direct messages when enabled. It displays 25 matches per page and does not create a separate index. It does not search file contents or attachment metadata. Search is unavailable with `--html-only` or `--no-sidebar`.
+
 ## Local Development
 
 After installing the requirements in requirements.txt and dev-requirements.txt, 

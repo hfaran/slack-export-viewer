@@ -1,9 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
 {% from "util.html" import render_message %}
+{% macro member_names(users) -%}
+    {%- for user in users -%}
+        {{ user.real_name or user.name }}{{ ", " if not loop.last }}
+    {%- endfor -%}
+{%- endmacro %}
 <head>
     <meta charset="UTF-8">
-    <title>Slack Export - #{{ name }}</title>
+    <title>Slack Export - {% if results is defined %}Search{% else %}#{{ name }}{% endif %}</title>
     {% if not no_external_references %}
     <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='viewer.css') }}">
     {% else %}
@@ -16,6 +21,13 @@
 <div id="slack-archive-viewer">
     {% if not no_sidebar %}
     <div id="sidebar">
+        {% if config.SEARCH_ENABLED %}
+        <form class="message-search" role="search" action="{{ url_for('search') }}" method="post">
+            <input type="search" name="q" aria-label="Search messages" placeholder="Search messages"
+                   value="{{ query }}" required maxlength="200" autocomplete="off">
+            <button type="submit">Search</button>
+        </form>
+        {% endif %}
         <h3 id="channel-title">Public Channels</h3>
         <ul class="list" id="channel-list">
             {% for channel in channels %}
@@ -44,8 +56,7 @@
             {% for dm in dm_users %}
                 <li class="dm{% if dm['id'] == id %} active{% endif %}">
                     <a href="{{ url_for('dm_id', id=dm['id']) }}">
-                        &#128100; {{ dm["users"][0].real_name if dm["users"][0].real_name else dm["users"][0].name }}
-                        {% if dm["users"][1] %}, {{ dm["users"][1].real_name if dm["users"][1].real_name else dm["users"][1].name }}{% endif %}
+                        &#128100; {{ member_names(dm["users"]) }}
                     </a>
                 </li>
             {% endfor %}
@@ -57,10 +68,7 @@
             {% for mpim in mpim_users %}
                 <li class="mpim{% if mpim['name'] == name %} active{% endif %}">
                     <a href="{{ url_for('mpim_name', name=mpim['name']) }}">
-                        &#128101;
-                        {% for user in mpim["users"] %}
-                        {{ user.real_name if user.real_name else user.name }},
-                        {% endfor %}
+                        &#128101; {{ member_names(mpim["users"]) }}
                     </a>
                 </li>
             {% endfor %}
@@ -69,50 +77,48 @@
     </div>
     {%- endif -%}
     <div class="messages">
-        {% for message in messages %}
-            {% if message.msg or message.files %}
-                {{render_message(message, None, no_external_references)}}
+        {% if results is defined %}
+            <h2>Search results</h2>
+            {% for result in results %}
+                <article class="search-result">
+                    <a href="{{ result.url }}">{{ result.label }} {{ member_names(result.users) if result.users else result.name }} · {{ result.message.time }}</a>
+                    <strong>{{ result.message.username }}</strong>
+                    <p>{{ result.before }}<mark>{{ result.match }}</mark>{{ result.after }}</p>
+                </article>
+            {% else %}
+                <p>{{ "No messages found." if query else "Enter a search term." }}</p>
+            {% endfor %}
+            {% if page > 1 or has_more %}
+                <form class="search-pages" method="post" action="{{ url_for('search') }}">
+                    <input type="hidden" name="q" value="{{ query }}">
+                    {% if page > 1 %}<button name="page" value="{{ page - 1 }}">Previous</button>{% endif %}
+                    Page {{ page }}
+                    {% if has_more %}<button name="page" value="{{ page + 1 }}">Next</button>{% endif %}
+                </form>
             {% endif %}
-        {% endfor %}
+        {% else %}
+            {% for message in messages %}
+                {% if message.msg or message.files %}
+                    {{ render_message(message, None, no_external_references, "message-" ~ loop.index0) }}
+                {% endif %}
+            {% endfor %}
+        {% endif %}
     </div>
 </div>
 
 <script>
 (function() {
   var sidebar = document.querySelector('#sidebar');
-  var selected = document.querySelector('.active');
-  sidebar.scrollTop = selected.offsetTop - 200;
+  if (!sidebar) return;
 
-  // make dropdown from channel title
-  var channel_title = document.querySelector("#channel-title");
-  var channel_dropdown = document.querySelector("#channel-list");
-  channel_title.addEventListener('click', function() {
-    channel_title.classList.toggle('arrow');
-    channel_dropdown.classList.toggle('close');
-  });
+  var selected = sidebar.querySelector('.active');
+  if (selected) sidebar.scrollTop = selected.offsetTop - 200;
 
-  // make dropdown from group title
-  var group_title = document.querySelector("#group-title");
-  var group_dropdown = document.querySelector("#group-list");
-  group_title.addEventListener('click', function() {
-    group_title.classList.toggle('arrow');
-    group_dropdown.classList.toggle('close');
-  });
-
-  // make dropdown from dm title
-  var dm_title = document.querySelector("#dm-title");
-  var dm_dropdown = document.querySelector("#dms-list");
-  dm_title.addEventListener('click', function() {
-    dm_title.classList.toggle('arrow');
-    dm_dropdown.classList.toggle('close');
-  });
-
-  // make dromdown from group dm title
-  var mpim_title = document.querySelector("#mpim-title");
-  var mpim_dropdown = document.querySelector("#mpims-list");
-  mpim_title.addEventListener('click', function() {
-    mpim_title.classList.toggle('arrow');
-    mpim_dropdown.classList.toggle('close');
+  sidebar.querySelectorAll('h3').forEach(function(title) {
+    title.addEventListener('click', function() {
+      title.classList.toggle('arrow');
+      title.nextElementSibling.classList.toggle('close');
+    });
   });
 })()
 </script>

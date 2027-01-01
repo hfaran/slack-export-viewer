@@ -27,6 +27,64 @@ body {
   user-select: none;
 }
 
+.message-search {
+    position: sticky;
+    top: 0;
+    display: flex;
+    gap: 6px;
+    padding: 16px;
+    background: #4D394B;
+    z-index: 1;
+}
+
+.message-search input {
+    min-width: 0;
+    flex: 1;
+    padding: 7px;
+}
+
+.message-search button,
+.search-pages button {
+    padding: 7px 10px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    background: #fff;
+    color: #4D394B;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.message-search button:hover,
+.search-pages button:hover {
+    background: #f0e8ef;
+}
+
+.search-result {
+    padding: 14px 0;
+    border-bottom: 1px solid #ddd;
+    overflow-wrap: anywhere;
+}
+
+.search-result a {
+    margin-right: 12px;
+}
+
+.search-result p {
+    margin: 6px 0 0;
+    white-space: pre-wrap;
+}
+
+.search-pages {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+.message-container:target {
+    background: #fff6d9;
+}
+
 #sidebar a {
     color: white;
     font-size: 14px;

@@ -23,6 +23,7 @@ class Reader(object):
         self._config = config
         self._PATH = extract_archive(config.archive)
         self._since = config.since
+        self._selected_channels = {}
 
         # keep list of all channels to hide to flag not found ones
         self._remaining_unhidden_channels = config.hide_channels.copy()
@@ -76,7 +77,13 @@ class Reader(object):
 
         channel_names = self._remove_hidden_channels(channel_names)
 
-        return self._create_messages(channel_names, channel_data)
+        # Other conversations can mention public channels. Only expose names
+        # selected for this viewer, even when reading a DM from dms.json.
+        selected = set(channel_names)
+        self._selected_channels = {
+            key: channel for key, channel in channel_data.items() if channel["name"] in selected
+        }
+        return self._create_messages(channel_names, self._selected_channels)
 
     def compile_groups(self):
         """Get private channels"""
@@ -137,7 +144,7 @@ class Reader(object):
         mpim_data = self._read_from_json("mpims.json")
         mpim_names = [c["name"] for c in mpim_data.values()]
 
-        return self._create_messages(mpim_names, mpim_data)
+        return self._create_messages(mpim_names, mpim_data, isMpim=True)
 
     def compile_mpim_users(self):
         """
@@ -188,7 +195,7 @@ class Reader(object):
     # Private Methods #
     ###################
 
-    def _create_messages(self, names, data, isDms=False):
+    def _create_messages(self, names, data, isDms=False, isMpim=False):
         """
         Creates object of arrays of messages from each json file specified by the names or ids
 
@@ -207,7 +214,7 @@ class Reader(object):
 
         chats = {}
         empty_dms = []
-        formatter = SlackFormatter(self.__USER_DATA, data)
+        formatter = SlackFormatter(self.__USER_DATA, self._selected_channels if isDms or isMpim else data)
 
         # Channel name to channel id mapping. Needed to create a messages
         # permalink with at least slackdump exports

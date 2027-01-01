@@ -11,8 +11,8 @@
     {% endif %}
 {%- endmacro %}
 
-{% macro render_message(message, preview_size=None, no_external_references=False) -%}
-    <div class="message-container{%if message.subtype %} {{message.subtype}} {%endif%}">
+{% macro render_message(message, preview_size=None, no_external_references=False, anchor=None) -%}
+    <div class="message-container{%if message.subtype %} {{message.subtype}} {%endif%}"{% if anchor %} id="{{ anchor }}"{% endif %}>
         <div id="{{ message.id }}">
             {% if not message.is_recent_msg %}
                 <div class="old-message">
