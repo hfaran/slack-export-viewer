@@ -103,6 +103,10 @@ class SlackFormatter(object):
         user_id = message.get("user") or message.get("bot_id")
         if user_id in self.__USER_DATA:
             return self.__USER_DATA.get(user_id)
+        profile = message.get("user_profile")
+        if user_id and profile:
+            # Not in users.json, but the message itself says who wrote it
+            return User({"id": user_id, "name": profile.get("name") or user_id, "profile": profile})
         logging.error("unable to find user in %s", message)
 
     def find_channel(self, channel_id):
