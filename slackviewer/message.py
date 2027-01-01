@@ -54,18 +54,17 @@ class Message(object):
 
     @property
     def username(self):
-        try:
-            return self.user.display_name
-        except KeyError:
-            # In case this is a bot or something, we fallback to "username"
-            if "username" in self._message:
-                return self._message["username"]
-            elif "user" in self._message:
-                return self.user_id
-            elif "bot_id" in self._message:
-                return self._message["bot_id"]
-            else:
-                return None
+        user = self.user
+        if user:
+            try:
+                return user.display_name
+            except KeyError:
+                pass
+        # In case this is a bot or something, we fallback to "username"
+        for key in ("username", "user", "bot_id"):
+            if self._message.get(key):
+                return self._message[key]
+        return ""
 
     @property
     def time(self):
