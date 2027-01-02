@@ -1,11 +1,14 @@
+import json
 import os
 import sys
+import zipfile
 
 import pytest
 from click.testing import CliRunner
 
 from slackviewer.app import app
-from slackviewer.main import MANIFEST_NAME, main
+from slackviewer.freezer import CustomFreezer
+from slackviewer.main import MANIFEST_NAME, STAGING_NAME, main
 
 ARCHIVE = "tests/testarchive.zip"
 
@@ -25,12 +28,23 @@ def restore_app():
     vars(app).update(attrs)
 
 
-def run(*args):
-    return CliRunner().invoke(main, ["-z", ARCHIVE, "--no-browser", *args], env=CLEAN_ENV)
+def run(*args, archive=ARCHIVE):
+    return CliRunner().invoke(main, ["-z", str(archive), "--no-browser", *args], env=CLEAN_ENV)
 
 
-def freeze(output_dir, *extra_args):
-    return run("--html-only", "-o", str(output_dir), *extra_args)
+def freeze(output_dir, *extra_args, archive=ARCHIVE):
+    return run("--html-only", "-o", str(output_dir), *extra_args, archive=archive)
+
+
+def unpacked_archive(tmp_path):
+    export = tmp_path / "export"
+    with zipfile.ZipFile(ARCHIVE) as archive:
+        archive.extractall(export)
+    return export
+
+
+def manifest(output_dir):
+    return (output_dir / MANIFEST_NAME).read_text().splitlines()
 
 
 def test_html_only_refuses_non_empty_output_dir(tmp_path):
@@ -175,3 +189,119 @@ def test_html_only_works_with_archive_on_another_drive(tmp_path, monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert (tmp_path / "html_output" / "index.html").exists()
+
+
+def test_clean_flag_refused_inside_a_directory_archive(tmp_path):
+    export = unpacked_archive(tmp_path)
+
+    result = freeze(export / "enrique", "--delete-all-files-from-target-directory-before-generation",
+                    archive=export)
+
+    assert result.exit_code != 0
+    assert "is inside the archive directory" in result.output
+    assert (export / "enrique" / "2016-01-14.json").exists()
+    # A plain build into a fresh folder inside the archive is still fine
+    assert freeze(export / "site", archive=export).exit_code == 0
+
+
+def test_rebuild_after_a_channel_rename_that_only_changes_case(tmp_path):
+    export = unpacked_archive(tmp_path)
+    output_dir = tmp_path / "html_output"
+    assert freeze(output_dir, archive=export).exit_code == 0
+
+    channels = json.loads((export / "channels.json").read_text())
+    for channel in channels:
+        if channel["name"] == "enrique":
+            channel["name"] = "Enrique"
+    (export / "channels.json").write_text(json.dumps(channels))
+    os.rename(export / "enrique", export / "Enrique")
+
+    result = freeze(output_dir, archive=export)
+
+    assert result.exit_code == 0, result.output
+    # On a case-insensitive filesystem the old page's name reaches the page just written
+    assert (output_dir / "channel" / "Enrique" / "index.html").exists()
+    assert "channel/Enrique/index.html" in manifest(output_dir)
+    assert freeze(output_dir, archive=export).exit_code == 0
+
+
+def test_retry_after_a_build_interrupted_while_writing(tmp_path, monkeypatch):
+    build_one = CustomFreezer._build_one
+    calls = []
+
+    def interrupted(self, *args, **kwargs):
+        calls.append(args)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return build_one(self, *args, **kwargs)
+    monkeypatch.setattr(CustomFreezer, "_build_one", interrupted)
+    output_dir = tmp_path / "html_output"
+
+    assert freeze(output_dir).exit_code != 0
+    assert os.listdir(output_dir) == []
+
+    monkeypatch.setattr(CustomFreezer, "_build_one", build_one)
+    result = freeze(output_dir)
+    assert result.exit_code == 0, result.output
+    assert (output_dir / "index.html").exists()
+
+
+def test_retry_after_a_build_interrupted_while_moving_pages_in(tmp_path, monkeypatch):
+    output_dir = tmp_path / "html_output"
+    assert freeze(output_dir, "--hide-channels", "enrique").exit_code == 0
+    replace = os.replace
+    calls = []
+
+    def interrupted(*args, **kwargs):
+        calls.append(args)
+        # The first call publishes the manifest; stop after one page has moved in
+        if len(calls) == 3:
+            raise KeyboardInterrupt
+        return replace(*args, **kwargs)
+    monkeypatch.setattr(os, "replace", interrupted)
+
+    assert freeze(output_dir).exit_code != 0
+    assert not (output_dir / STAGING_NAME).exists()
+
+    monkeypatch.setattr(os, "replace", replace)
+    result = freeze(output_dir)
+    assert result.exit_code == 0, result.output
+    assert (output_dir / "channel" / "enrique" / "index.html").exists()
+    assert "channel/enrique/index.html" in manifest(output_dir)
+
+
+def test_build_removes_staging_left_by_a_killed_build(tmp_path):
+    output_dir = tmp_path / "html_output"
+    assert freeze(output_dir).exit_code == 0
+    (output_dir / STAGING_NAME / "channel").mkdir(parents=True)
+    (output_dir / STAGING_NAME / "channel" / "index.html").write_text("half a build")
+
+    result = freeze(output_dir)
+
+    assert result.exit_code == 0, result.output
+    assert not (output_dir / STAGING_NAME).exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="creating links needs extra rights on Windows")
+@pytest.mark.parametrize("link", [MANIFEST_NAME, "channel/enrique"])
+def test_html_only_refuses_links_in_output_dir(tmp_path, link):
+    output_dir = tmp_path / "html_output"
+    assert freeze(output_dir).exit_code == 0
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "index.html").write_text("mine")
+    target = output_dir / link
+    if target.is_dir():
+        for page in target.iterdir():
+            page.unlink()
+        target.rmdir()
+        target.symlink_to(elsewhere, target_is_directory=True)
+    else:
+        target.unlink()
+        target.symlink_to(elsewhere / "index.html")
+
+    result = freeze(output_dir)
+
+    assert result.exit_code != 0
+    assert link in result.output
+    assert (elsewhere / "index.html").read_text() == "mine"
