@@ -334,6 +334,13 @@ class Message(object):
         return permalink
 
 
+def _attachment_url(url):
+    # Slackdump uses relative file paths, where a hash is part of the filename.
+    if isinstance(url, str) and url.startswith(("attachments/", "./attachments/")):
+        return url.replace("#", "%23")
+    return url
+
+
 class LinkAttachment():
     """
     Wrapper class for entries in either the "files" or "attachments" arrays.
@@ -355,8 +362,8 @@ class LinkAttachment():
         if content and key in self._TEXT_FIELDS:
             process_markdown = (key in self._raw.get("mrkdwn_in", []))
             content = self._render(content, process_markdown)
-        elif key in self._LINK_FIELDS and is_script_url(content):
-            content = ""
+        elif key in self._LINK_FIELDS:
+            content = "" if is_script_url(content) else _attachment_url(content)
         return content
 
     def _render(self, text, process_markdown):
@@ -368,7 +375,7 @@ class LinkAttachment():
         if "image_url" in self._raw:
             logging.debug("image_url path")
             return {
-                "src": self._raw["image_url"],
+                "src": _attachment_url(self._raw["image_url"]),
                 "width": self._raw.get("image_width"),
                 "height": self._raw.get("image_height"),
             }
@@ -388,7 +395,7 @@ class LinkAttachment():
                             thumb_key, self._raw.get("title"))
             if thumb_key in self._raw:
                 return {
-                    "src": self._raw[thumb_key],
+                    "src": _attachment_url(self._raw[thumb_key]),
                     "width": self._raw.get(thumb_key + "_w"),
                     "height": self._raw.get(thumb_key + "_h"),
                 }
@@ -402,7 +409,7 @@ class LinkAttachment():
     @property
     def link(self):
         url = self._raw["from_url"] if "from_url" in self._raw else self._raw.get("url_private")
-        return "" if is_script_url(url) else url
+        return "" if is_script_url(url) else _attachment_url(url)
 
     @property
     def fields(self):

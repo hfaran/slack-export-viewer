@@ -3,6 +3,7 @@ import json
 import re
 import zipfile
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 import flask
 import pytest
@@ -147,6 +148,39 @@ def test_unsafe_attachment_and_file_links_are_dropped(url):
 def test_file_links_are_kept():
     for url in ("https://files.slack.com/a.png", "attachments/a.png"):
         assert f'href="{url}"' in render(message(text="m", files=[{"title": "f", "url_private": url}]))
+
+
+def test_local_attachment_with_hash_in_filename(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "slack_path", str(tmp_path), raising=False)
+    folder = tmp_path / "general" / "attachments"
+    folder.mkdir(parents=True)
+    (folder / "MyTest#file.pdf").write_bytes(b"attachment")
+    html = render(message(text="m", files=[{"title": "f", "url_private": "attachments/MyTest#file.pdf"}]))
+    href = re.search(r'href="(attachments/[^"]+)"', html)[1]
+    # A browser sends only the path, leaving any fragment behind.
+    with app.test_client().get("/channel/general/" + urlsplit(href).path) as response:
+        assert response.status_code == 200
+        assert response.data == b"attachment"
+
+
+def test_local_thumbnail_and_existing_urls():
+    html = render(message(text="m", files=[{
+        "title": "f", "url_private": "attachments/a%23b.png", "thumb_360": "./attachments/small#a.png",
+    }]))
+    assert 'src="./attachments/small%23a.png"' in html
+    assert 'href="attachments/a%23b.png"' in html
+    url = "https://files.slack.com/a.pdf#page=2"
+    assert f'href="{url}"' in render(message(text="m", files=[{"title": "f", "url_private": url}]))
+
+
+def test_local_attachment_preview_links():
+    html = render(message(text="m", attachments=[{
+        "title_link": "attachments/title#1.png", "from_url": "attachments/full#1.png",
+        "image_url": "attachments/preview#1.png",
+    }]))
+    assert 'href="attachments/title%231.png"' in html
+    assert 'href="attachments/full%231.png"' in html
+    assert 'src="attachments/preview%231.png"' in html
 
 
 def test_escaped_text_is_shown_as_typed():
